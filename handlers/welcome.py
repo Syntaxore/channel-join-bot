@@ -4,7 +4,7 @@ from aiogram import Router, F, Bot
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile
 from aiogram.fsm.context import FSMContext
 from aiogram.enums import ParseMode
-
+from aiogram.exceptions import TelegramBadRequest
 from config.config import ADMIN_IDS, WELCOME_MESSAGE, CHANNEL_IDS
 from database import Database
 from utils.states import SetupStates
@@ -121,6 +121,9 @@ async def process_welcome_message(message: Message, state: FSMContext):
         db.set_setting(channel_key(PARSE_MODE_KEY, chat_id), "entities", message.from_user.id)
     else:
         db.set_setting(channel_key(WELCOME_MESSAGE_KEY, chat_id), new_text, message.from_user.id)
+        db.set_setting(channel_key(PARSE_MODE_KEY, chat_id), "none", message.from_user.id)
+        db.delete_setting(channel_key("welcome_message_formatted", chat_id), message.from_user.id)
+        db.delete_setting(channel_key("welcome_message_entities", chat_id), message.from_user.id)
 
     await state.clear()
 
@@ -436,20 +439,23 @@ async def _show_format_menu(message, chat_id: int):
     labels = {"html": "HTML", "markdown": "Markdown", "none": "Без форматирования", "entities": "С форматированием"}
     current_label = labels.get(current, current)
 
-    await message.edit_text(
-        f"🎨 <b>Форматирование — канал {chat_id}</b>\n\n"
-        f"Текущий режим: <b>{current_label}</b>",
-        parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [
-                InlineKeyboardButton(text="HTML", callback_data=f"fmt:{chat_id}:html"),
-                InlineKeyboardButton(text="Markdown", callback_data=f"fmt:{chat_id}:markdown"),
-                InlineKeyboardButton(text="Авто", callback_data=f"fmt:{chat_id}:none"),
-            ],
-            [InlineKeyboardButton(text="◀️ Назад", callback_data="menu:welcome")],
-        ])
-    )
-
+    try:
+        await message.edit_text(
+            f"🎨 <b>Форматирование — канал {chat_id}</b>\n\n"
+            f"Текущий режим: <b>{current_label}</b>",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [
+                    InlineKeyboardButton(text="HTML", callback_data=f"fmt:{chat_id}:html"),
+                    InlineKeyboardButton(text="Markdown", callback_data=f"fmt:{chat_id}:markdown"),
+                    InlineKeyboardButton(text="Авто", callback_data=f"fmt:{chat_id}:none"),
+                ],
+                [InlineKeyboardButton(text="◀️ Назад", callback_data="menu:welcome")],
+            ])
+        )
+    except TelegramBadRequest as e:
+        if "message is not modified" not in str(e):
+            raise
 
 @router.callback_query(F.data.startswith("fmt:"))
 async def cb_format_select(callback_query: CallbackQuery):
